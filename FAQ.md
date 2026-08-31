@@ -86,8 +86,10 @@ editor.
 ### Can I use Groundwork with an existing database?
 
 Only if the physical schema matches a Groundwork declaration exactly. Column drift is startup-fatal
-(`GW-RUNTIME-001`), and there is no mapping layer to bridge a mismatch. Greenfield or
-recreate-and-reload is the intended path today.
+(`GW-RUNTIME-001`), and there is no mapping layer to bridge a mismatch. `groundwork adopt` can record
+an exactly matching catalog without executing DDL; otherwise create Groundwork-owned storage and
+backfill it rather than weakening the declaration. See **[Migrate from EF Core](EF-Core-Migration)**
+for the inventory, adoption, dual-write, and cutover path.
 
 ### Can I mix Records and Documents in one transaction?
 
@@ -116,11 +118,12 @@ No. Allocation is **strictly increasing**, but concurrent transactions can commi
 a different order — so the value is not a commit-order timestamp. **Gaps are valid.** It is an
 identity, not a clock.
 
-### Why does MongoDB need a replica set?
+### Why does MongoDB need a transaction-capable deployment?
 
 Transactions. Sequences, idempotent append, exact append, durable high-water inspection, exact
-retention, compare-and-delete, and atomic commit all require them. Standalone MongoDB does not
-advertise those capabilities and refuses before doing I/O.
+retention, compare-and-delete, and atomic commit all require them. A transaction-capable replica set
+or sharded deployment can advertise those capabilities; only replica sets are production-supported
+in this release. Standalone MongoDB does not advertise them and refuses before doing I/O.
 
 ### Why is SQLite rejecting a second connection?
 
@@ -132,15 +135,23 @@ Under a host, `AddGroundwork().AddConnection(...)` does that for you; see
 
 ### Can I run migrations between preview versions?
 
-No. Groundwork v2 is a **clean-break** pre-1.0 product. When a release note marks a persisted schema
-boundary, discard the earlier catalog and create a fresh one. There is deliberately no in-place
-migration, alias, dual-write, or fallback.
+Historical preview boundaries remain clean breaks: when the applicable release note requires a
+reset, discard that preview catalog and create a fresh one. The final preview-to-1.0 transition is
+not automatically a reset. Its release note must name the exact boundary and the applicable
+`groundwork adopt`, schema-migration, and data-migration sequence; recreate only when no safe path
+exists. See **[Versioning & Support](Versioning-and-Support)**.
 
 ### Is it production-ready?
 
-Not yet declared so. All providers are **conformance-passing / preview**. Production support
-additionally requires a supported topology, operational guidance, and an owner for provider-specific
-incidents — see **[Versioning & Support](Versioning-and-Support)**.
+Yes, on the exact provider versions and topologies marked **Production-supported** in the canonical
+**[v2 support matrix](https://github.com/valence-works/groundwork-v2/blob/main/docs/v2/support-matrix.md)**.
+Compatible but unevidenced deployments remain **Compatibility-only**, and `Groundwork.Testing`
+remains **Development/reference-only**. The wiki deliberately does not repeat the topology table.
+
+Support is best effort, not an SLA. Your team owns database availability, capacity, credentials,
+backups, upgrades, and failover; Groundwork maintainers own reproducible package defects on a
+supported topology. See **[Versioning & Support](Versioning-and-Support)** and
+**[Production Operations](Production-Operations)**.
 
 ### Where's the async API?
 

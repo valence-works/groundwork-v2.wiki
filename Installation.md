@@ -56,6 +56,7 @@ A typical application references:
 | You want | Packages |
 | --- | --- |
 | Typed rows on SQLite | `Groundwork.Sqlite`, `Groundwork.Records.Store` |
+| Typed rows on MySQL/MariaDB | `Groundwork.MySql`, `Groundwork.Records.Store` |
 | Typed rows on PostgreSQL | `Groundwork.PostgreSql`, `Groundwork.Records.Store` |
 | Typed JSON documents | your provider + `Groundwork.Documents` |
 | Raw kernel declarations only (no contract family) | your provider only (`Groundwork.Store` and `Groundwork.Kernel` come transitively) |
@@ -63,6 +64,7 @@ A typical application references:
 | Deployment-time schema tooling | `Groundwork.Tool` (a `dotnet tool`) and/or `Groundwork.SchemaTool.MSBuild` |
 | Provider authoring / conformance | `Groundwork.Testing` |
 | Hosting in ASP.NET Core or a generic host | add `Groundwork.Extensions.DependencyInjection` |
+| Scaffold declarations from an EF Core model | `Groundwork.EntityFrameworkCore` |
 
 See **[Package Map](Package-Map)** for the full list and the dependency rules.
 
@@ -80,7 +82,7 @@ reference them.
 
 | Packages | Target | Why |
 | --- | --- | --- |
-| Providers, `Groundwork.Store`, `Groundwork.Kernel`, `Groundwork.Records*`, `Groundwork.Documents`, `Groundwork.Testing`, the substrates, `Groundwork.Diagnostics`, `Groundwork.Query.Linq.Sqlite` | `net8.0`, `net10.0` | Referenced by your application |
+| Providers, `Groundwork.Store`, `Groundwork.Kernel`, `Groundwork.Records*`, `Groundwork.Documents`, `Groundwork.EntityFrameworkCore`, `Groundwork.Testing`, the substrates, `Groundwork.Diagnostics`, `Groundwork.Query.Linq.Sqlite` | `net8.0`, `net10.0` | Referenced by your application or design-time scaffolder |
 | `Groundwork.Analyzers`, `Groundwork.Schema.Generator`, `Groundwork.Schema`, `Groundwork.Query.Model`, `Groundwork.Query.Linq`, `Groundwork.Query.Planning` | `netstandard2.0` | Loaded by Roslyn and by build hosts |
 | `Groundwork.Tool` | `net8.0`, `net10.0` | A `dotnet tool` runs on the deployment host's own runtime |
 | `Groundwork.SchemaTool.MSBuild` | `net10.0` | See below |
@@ -153,3 +155,4 @@ allowlist and asserts it against the resulting `.nupkg` and `.snupkg`.
 - **[Package Map](Package-Map)** — what each package owns
 - **[Hosting & Dependency Injection](Hosting-and-Dependency-Injection)** — `AddGroundwork()` and the connection lifetime
 - **[Core Concepts](Core-Concepts)** — the mental model before you write real code
+- **[Migrate from EF Core](EF-Core-Migration)** — scaffold and cut over an existing EF application

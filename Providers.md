@@ -1,49 +1,48 @@
 # Providers
 
-One declaration, four databases. This page is what you need to know about each before choosing.
+One declaration, five databases. This page is what you need to know about each before choosing.
 
-## Support matrix
+## Support tiers and topology
 
-“**Conformance**” means the provider passes the provider-neutral contract suites.
-“**Production-supported**” additionally requires a supported deployment topology, operational
-guidance, and an owner for provider-specific incidents. In the first preview, **nothing is
-production-supported yet** — conformance is evidence of contract behavior, not a support promise.
+Conformance is evidence, not a support tier. **Production-supported** means maintainers accept a
+reproducible Groundwork defect on the named topology and keep an operational runbook.
+**Compatibility-only** means capability-gated use without a production suitability promise.
+**Development/reference-only** means non-production use. Support is open-source and best effort; it
+does not include a response-time or availability SLA.
 
-| Provider | Status | Required topology |
-| --- | --- | --- |
-| **SQLite** | Conformance-passing / preview | File-backed or in-memory, with the documented connection lifetime. **SQLite 3.35.0+**. |
-| **PostgreSQL** | Conformance-passing / preview | PostgreSQL 17-compatible |
-| **SQL Server** | Conformance-passing / preview | SQL Server 2022-compatible |
-| **MongoDB** | Conformance-passing / preview | **Replica set or sharded** for transactional and exact-append behavior |
-| `Groundwork.Testing` | Public provider-author package | Deterministic reference provider — **not an application database** |
-| `Groundwork.Tool` | Preview | Deployment-time planning + explicit authorization only |
+The authoritative provider/version/topology assignments live in the versioned
+**[v2 support matrix](https://github.com/valence-works/groundwork-v2/blob/main/docs/v2/support-matrix.md)**.
+It distinguishes live-evidenced production topologies from compatible but unevidenced deployments;
+the wiki does not maintain a second copy of that table.
 
-> **MongoDB standalone is intentionally not production-supported.** It cannot provide the
-> transaction/session guarantees required by exact append and durable idempotency, so it simply does
-> not advertise those capabilities.
+The deployment owner retains database availability, capacity, credentials, backups, upgrades, and
+topology. Groundwork maintainers own reproducible package/portable-contract defects. Use the
+**[canonical production operations runbooks](https://github.com/valence-works/groundwork-v2/blob/main/docs/v2/production-operations.md)**
+for deployment and incident handling,
+and check capabilities at runtime even on a supported topology.
 
 ## Capability differences at a glance
 
-| Capability | SQLite | PostgreSQL | SQL Server | MongoDB (replica set) | MongoDB (standalone) |
-| --- | :-: | :-: | :-: | :-: | :-: |
-| Atomic commit | ✅ | ✅ | ✅ | ✅ | ❌ |
-| Provider sequence | ✅ | ✅ | ✅ | ✅ (+1 command) | ❌ |
-| Append idempotency | ✅ | ✅ | ✅ | ✅ | ❌ |
-| Exact append outcomes | ✅ | ✅ | ✅ | ✅ | ❌ |
-| Durable high-water inspection | ✅ | ✅ | ✅ | ✅ | ❌ |
-| Exact retention | ✅ | ✅ | ✅ | ✅ | ❌ |
-| Compare-and-delete | ✅ | ✅ | ✅ | ✅ | ❌ |
-| Native multi-row batch | ✅ | ✅ | ✅ | ✅ (aggregate mode) | — |
-| Cross-scope query | ✅ | ✅ | ✅ | ✅ (unpinned only) | — |
-| Native index hints | ❌ (no syntax) | ❌ (no syntax) | ✅ | ✅ | — |
+| Capability | SQLite | MySQL/MariaDB | PostgreSQL | SQL Server | MongoDB (replica set) | MongoDB (standalone) |
+| --- | :-: | :-: | :-: | :-: | :-: | :-: |
+| Atomic commit | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
+| Provider sequence | ✅ | ✅ | ✅ | ✅ | ✅ (+1 command) | ❌ |
+| Append idempotency | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
+| Exact append outcomes | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
+| Durable high-water inspection | ✅ | ❌ | ✅ | ✅ | ✅ | ❌ |
+| Exact retention | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
+| Compare-and-delete | ✅ | ❌ | ✅ | ✅ | ✅ | ❌ |
+| Native multi-row batch | ✅ | ❌ (row fallback) | ✅ | ✅ | ✅ (aggregate mode) | — |
+| Cross-scope query | ✅ | ✅ | ✅ | ✅ | ✅ (unpinned only) | — |
+| Native index hints | ❌ (no syntax) | ❌ (no syntax) | ❌ (no syntax) | ✅ | ✅ | — |
 
 > **A declared key is a coverage candidate on every provider.** A query filtering on the key — or on
 > the leading columns of a composite key — is admitted without a separate `[GwIndex]`, because every
 > relational coordinator emits the key as the table's `PRIMARY KEY` and the engine backs that with a
-> unique index. MongoDB reaches the same verdict but not yet the same plan: it stores the key in
-> `_id` while the renderer filters on the declared field names, so the read is admitted and then
-> scans. See [Query Coverage & Indexes](Query-Coverage-and-Indexes#what-counts-as-a-covering-index)
-> and [#238](https://github.com/valence-works/groundwork-v2/issues/238).
+> unique index. MongoDB physicalizes the same ordered key as a native index over the declared field
+> names; when a declared index already has that leading prefix, it serves the key instead. Missing or
+> changed key-serving indexes block MongoDB admission rather than silently turning covered queries
+> into scans. See [Query Coverage & Indexes](Query-Coverage-and-Indexes#what-counts-as-a-covering-index).
 
 **Always check at runtime rather than reading this table into your code:**
 
@@ -99,6 +98,25 @@ message names the file and the fix. Under a host, register the connection with
 
 ---
 
+## MySQL/MariaDB — `Groundwork.MySql`
+
+```csharp
+using var connection = new MySqlProviderFactory().Create(
+    "Server=localhost;Database=app;User ID=app;Password=…");
+```
+
+- Uses `MySqlConnector` and the shared relational session/unit-of-work substrate.
+- Requires InnoDB plus a NO PAD `utf8mb4_0900_bin`; startup refuses incompatible collation
+  semantics rather than weakening ordinal key equality.
+- Provider sequences use `AUTO_INCREMENT`; schema coordination uses connection-bound
+  `GET_LOCK`/`RELEASE_LOCK` leases and durable fences.
+- Parameter budget: **65,535**, advertised by the provider.
+- No portable native index-hint contract is advertised.
+
+Test/CI connection variable: `GROUNDWORK_MYSQL_CONNECTION`.
+
+---
+
 ## PostgreSQL — `Groundwork.PostgreSql`
 
 ```csharp
@@ -130,8 +148,11 @@ using var connection = new SqlServerProviderFactory().Create(
 - Uses `Microsoft.Data.SqlClient`. SQL Server 2022+.
 - **Native typed tables and nonclustered primary/secondary indexes.** No document envelope, no
   synthetic identity column.
-- Schema coordination uses `sp_getapplock` plus a durable fence/history pair; optimistic concurrency
-  uses serializable write transactions.
+- Schema coordination uses one database-scoped `sp_getapplock` plus per-target durable fences/history,
+  so applications of different declarations serialize before reading the shared server catalog;
+  optimistic concurrency uses serializable write transactions. Earlier previews used target-specific
+  application locks, so rolling upgrades must pre-apply schema or restrict schema application to one
+  release line until all schema-applying instances are current.
 - Provider sequences use `IDENTITY(1,1)`, read from `OUTPUT INSERTED`.
 - Parameter budget: **2,098 caller-owned parameters** — SQL Server's 2,100 statement limit leaves two
   slots for the `Microsoft.Data.SqlClient` `sp_executesql` wrapper; the connection advertises this

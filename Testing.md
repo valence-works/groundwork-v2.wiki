@@ -26,7 +26,8 @@ including capability advertisement:
 connection.Capabilities.Any(c => c.Id == BatchWriteCapabilities.ExactAppendOutcomes); // true
 ```
 
-`SchemaConflictException` surfaces conflicting schema application, so your tests can assert it.
+`PhysicalSchemaPlanRefusedException` surfaces planner-refused schema application with the complete
+ordered refusal set. Provider-substrate conflicts may retain a provider-specific exception.
 
 **What it is good for:** unit tests of your declarations, mapping, query shapes, and business logic.
 **What it is not:** proof that your workload behaves on PostgreSQL. For that, run against the real
@@ -152,8 +153,9 @@ docker exec gw-mongo mongosh --quiet --eval \
   'rs.initiate({_id:"rs0",members:[{_id:0,host:"localhost:27017"}]})'
 ```
 
-Remember: MongoDB **must** be a replica set for the transactional capabilities. A standalone instance
-will legitimately skip or refuse those tests.
+Remember: MongoDB needs a transaction-capable replica set or sharded deployment for transactional
+capabilities; the documented local fixture and production-supported topology use a replica set. A
+standalone instance will legitimately skip or refuse those tests.
 
 ### The variable gates the tests; the database still has to exist
 

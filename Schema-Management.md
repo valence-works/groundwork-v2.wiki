@@ -39,6 +39,13 @@ connection's lifetime; a schema apply re-arms verification for that unit. Detect
 per connection lifetime — out-of-band tampering while a connection stays open is out of scope and
 surfaces on the next new connection.
 
+A successful apply through a provider connection also changes that connection's in-process
+declaration publication. Direct, owned, and unit-of-work sessions opened against the previous
+declaration refuse their next operation before provider I/O with `GW-RUNTIME-005`; reopen them after
+apply. Reapplying the same fingerprint is a no-op and does not stale sessions. Failed or refused
+application does not publish. Changes made through another process or connection remain governed by
+the admission boundary above rather than by polling retained sessions.
+
 MongoDB does the same inspect-only split at `OpenSession` via its public `InspectSchema` report.
 
 ## The `groundwork` CLI
@@ -59,8 +66,8 @@ groundwork schema emit --input schema.json --file groundwork.schema.json
 
 Add `--output json` for the stable machine-readable report.
 
-The aliases are `sqlite`, `postgresql`, `sqlserver` and `mongodb`, each discovered from its provider
-package. All four speak one plan and report format: operation kinds, operation identities,
+The aliases are `sqlite`, `mysql`, `postgresql`, `sqlserver` and `mongodb`, each discovered from its
+provider package. All five speak one plan and report format: operation kinds, operation identities,
 authorization addresses, refusal codes and exit codes mean the same thing whether the target is a
 table or a collection. The MongoDB plug-in requires a replica set or a sharded cluster, because
 publishing the applied schema ledger needs a transaction; a standalone deployment is refused when
@@ -124,6 +131,50 @@ operation identity; `plan --output json` reports the spelling that authorizes it
 `authorization.destructiveOperationsRequired`. Where a plan would let one address name two
 operations, that address is withdrawn and only the exact identity authorizes them.
 
+### Opt-in interop reporting views
+
+Groundwork can create one provider-native reporting view for a declared unit. Opt in
+explicitly in the fluent declaration. See [ADR 0004](../adr/0004-relational-interop-views) for the
+decision and provider boundaries:
+
+```csharp
+var orders = Groundwork.Kernel.StorageUnit
+    .Declare("orders", "orders")
+    .String("id", 32, column => column.Required())
+    .Decimal("total", 18, 2, column => column.Required())
+    .Key("id")
+    .InteropView("reporting_orders")
+    .Build();
+```
+
+The canonical schema spelling is `"interopView": "reporting_orders"`; source-generated
+`[GwTable]` declarations use the `InteropView` property. The view is a provider-owned schema
+operation, included in the plan fingerprint and applied ledger. Create, replacement, and removal
+are protected operations: `connection.Schema.Apply` refuses them, while the deployment tool admits
+them only with the exact current plan and operation authorization.
+
+The view exposes application columns, omitting Groundwork's internal columns. A scoped unit's view
+also exposes `__groundwork_scope` and therefore contains all scopes. It is not an authorization
+boundary; grant the view only to database principals allowed to read across scopes. A view name
+must be a valid physical identifier and cannot collide with a source table, another storage object,
+or another declared view. The portability refusal is `GW-PORT-015`.
+
+Relational provider projections are:
+
+| Provider | View representation |
+| --- | --- |
+| SQLite | Decimal text is projected with `CAST(... AS NUMERIC)`; SQLite's dynamic numeric typing still applies |
+| PostgreSQL | UTC tick `bigint` timestamps are projected as `timestamptz` at microsecond precision |
+| SQL Server | `datetimeoffset(7)` and decimal columns are selected in their native types |
+| MySQL/MariaDB | UTC tick `bigint` timestamps are projected as `DATETIME(6)` at microsecond precision |
+
+The portable table remains authoritative for exact runtime values. PostgreSQL and MySQL/MariaDB
+report timestamps at microsecond precision; SQL Server's `datetimeoffset(7)` retains 100-nanosecond
+ticks. Relational view DDL uses the schema operation transaction, but MySQL/MariaDB may implicitly commit DDL, so a failed
+multi-operation apply may require a subsequent plan to reconcile physical work. MongoDB and the
+in-memory testing provider reject interop views before provider mutation because neither has one
+stable relational catalog object for this contract.
+
 ---
 
 ## Evolving a deployed schema
@@ -141,10 +192,11 @@ removed is planned as an explicit operation that carries its own authorization:
 | Column, index, or retired unit removed | `DropColumn`, `DropIndex`, `DropPrimaryStorage` | `--allow-destructive` |
 | An index moved out of the way of a column alteration | `DropIndex` + `CreatePhysicalIndex` | carried by the alteration |
 
-Only evolutions with **no portable meaning** are refused outright: dropping a key column
-(`GW-SCHEMA-004`), changing a key column's portable type or renaming onto a name another applied
-column still holds (`GW-SCHEMA-003`), and adding a required column with nothing to put in it for
-existing rows (`GW-SCHEMA-005`). See **[Diagnostics Reference](Diagnostics-Reference)**.
+Only evolutions with **no portable meaning** are refused outright: changing logical key identity or
+order — including replacing or dropping a key column — (`GW-SCHEMA-015`), changing a key column's
+portable type or renaming onto a name another applied column still holds (`GW-SCHEMA-003`), and
+adding a required column with nothing to put in it for existing rows (`GW-SCHEMA-005`). See
+**[Diagnostics Reference](Diagnostics-Reference)**.
 
 ### Renames need the logical id
 
@@ -178,6 +230,18 @@ against. Mark the declaration retired instead, and the plan becomes one authoriz
 var subject = new SchemaSubject(unit, new SchemaEvolutionMetadata(retiresPrimaryStorage: true));
 ```
 
+The canonical document expresses the same declaration without an in-process compiler:
+
+```json
+"evolution": {
+  "isDestructive": true,
+  "semanticMigrationId": null,
+  "retiresPrimaryStorage": true,
+  "supersessions": [],
+  "dualPresenceWindowTicks": 0
+}
+```
+
 ```bash
 groundwork apply --schema groundwork.schema.json --provider postgresql \
   --expected-plan sha256:… --allow-destructive drop-primary-storage:orders
@@ -205,6 +269,28 @@ new SchemaEvolutionMetadata(
     dualPresenceWindow: TimeSpan.FromHours(24))
 ```
 
+In `groundwork.schema.json`, put the full superseded column beside its replacement:
+
+```json
+"evolution": {
+  "isDestructive": false,
+  "semanticMigrationId": "2026-08-widen-total",
+  "retiresPrimaryStorage": false,
+  "supersessions": [{
+    "supersededColumn": {
+      "name": "total", "type": "Decimal", "nullable": true,
+      "length": null, "precision": 10, "scale": 2,
+      "folding": "None", "generation": "Supplied", "default": null
+    },
+    "replacementColumn": "total_amount"
+  }],
+  "dualPresenceWindowTicks": 864000000000
+}
+```
+
+Default-valued members may be omitted when authoring JSON. Canonical emission writes the complete
+object whenever evolution is active and omits the object entirely when evolution is default.
+
 ```bash
 groundwork apply --schema groundwork.schema.json --provider postgresql --phase expand   …
 #  … the previous version drains; the backfill runs to completion; the window elapses …
@@ -223,6 +309,7 @@ full dual-presence semantics and both worked examples.
 | Provider | Drop / rename / alter |
 | --- | --- |
 | SQLite | Native `DROP COLUMN` and `RENAME COLUMN`; an alteration rebuilds the table in the schema transaction, the same mechanism the dialect already uses to finalize a backfilled column |
+| MySQL/MariaDB | Native `DROP COLUMN`, `RENAME COLUMN`, and `MODIFY COLUMN` under the connection-bound schema lease; index rebuilds use the same provider-neutral plan ordering as the other relational providers |
 | PostgreSQL | Native, including in-place index rename |
 | SQL Server | Native, through `sp_rename`; a column's auto-named default constraint is dropped with it |
 | MongoDB | Native, through `MongoSchemaExecutor`: a rename `$rename`s the stored field, a drop `$unset`s it, and an alteration re-encodes stored values when the BSON representation changes. Work spans the primary collection and every per-scope collection. The in-process `connection.Schema.Apply` reads the same applied ledger and plans the same evolution |
@@ -354,6 +441,9 @@ release, restored from a backup, or provisioned by the platform team — while G
 history row saying so. Starting against it refuses, and applying would try to create what is
 already there.
 
+When that catalog is owned by an EF Core application, first follow **[Migrate from EF Core](EF-Core-Migration)**.
+Model similarity is not enough: adoption still requires Groundwork's exact physical representation.
+
 `groundwork adopt` is the way in. It **executes no DDL**. Under the schema application lock it
 inspects the deployed catalog, proves it matches the compiled target exactly — every column's type,
 nullability, default, collation, key position and generation, plus every declared index — and then
@@ -430,10 +520,9 @@ because both read it from the same declaration.
 
 ---
 
-## The clean-break preview rule
+## Preview boundaries and the 1.0 transition
 
-Groundwork v2 is a **clean-break pre-1.0 product**. When a preview release note marks a persisted
-schema boundary:
+Historical preview boundaries remain clean breaks. When a preview release note marks one:
 
 > **Discard the earlier preview catalog and create a fresh one from the new declarations.**
 > There is no in-place migration, compatibility alias, dual-write, or fallback path between preview
@@ -442,6 +531,11 @@ schema boundary:
 `0.2.0-preview.1` marks such a boundary for SQLite, and `0.2.0-preview.2` marks one for every
 provider: subject fingerprints changed, so an earlier catalog is refused with `GW-SCHEMA-006`
 naming the storage unit and this remedy. See **[Versioning & Support](Versioning-and-Support)**.
+
+The final preview-to-1.0 transition is different: back up and inspect the deployment, use
+`groundwork adopt` when an existing Groundwork-shaped catalog has no applicable history, and apply
+authorized schema and resumable data migrations where possible. Recreate only when the 1.0 release
+note identifies an incompatibility with no safe adoption or migration path.
 
 ---
 

@@ -7,6 +7,20 @@ with an explicit release note and regression proof.
 Use them. Branch on `exception.Message.Contains("GW-…")` or on typed `Code` properties rather than on
 message text.
 
+## Frozen 1.0 inventory
+
+The complete candidate 1.0 code set is recorded in
+[`eng/diagnostic-codes-v1.txt`](https://github.com/valence-works/groundwork-v2/blob/main/eng/diagnostic-codes-v1.txt).
+`Groundwork.Architecture.Tests` derives the emitted `GW-*` literals from product source and compares
+that inventory byte-for-byte. The tables below explain the public families and corrective actions;
+the manifest is the exhaustive membership authority, including narrowly scoped subcodes summarized
+as ranges here.
+
+During 1.x an existing code keeps its meaning and severity and is never reassigned or reused. A minor
+release may add a code with an explicit release note. When a condition disappears, its code stays
+reserved; removing it from the frozen inventory requires a compatibility review and does not make the
+identifier available for another refusal.
+
 ## Where codes surface
 
 | Type | Carries |
@@ -38,13 +52,14 @@ Raised by `PortabilityValidator`, builders, and providers **before schema I/O**.
 | `GW-PORT-005` | `ProviderSequence` is not the sole non-nullable `Int64` primary key | Make it so |
 | `GW-PORT-006` | Collation outside the portable set | Use `Ordinal`, `OrdinalIgnoreCase`, or `UnicodeOrdinalIgnoreCase` |
 | `GW-PORT-007` | Invalid retention declaration | Non-negative `KeepNewest`, declared non-nullable orderable order column, declared partition columns |
-| `GW-PORT-008` | MongoDB composite key **order** changed after apply | Restore the order, or rebuild the catalog |
+| `GW-PORT-008` | MongoDB's physical `_id` key field layout changed after apply while retaining the same logical key identity | Restore the physical key names, or rebuild the catalog. Logical key identity/order changes are `GW-SCHEMA-015` |
 | `GW-PORT-009` | Two indexes share a physical signature | Consolidate onto one index |
 | `GW-PORT-010` | Invalid physical identifier | ASCII letters/digits/underscores, starts with letter/underscore, ≤ 63 bytes, no `__groundwork_` prefix |
 | `GW-PORT-011` | Duplicate physical index name | Use unique names |
-| `GW-PORT-012` | A `Double` column used as a key, index, or aggregation group-by column | Declare `Decimal` or `Int64` for a value you compare; keep `Double` for one you only store |
+| `GW-PORT-012` | A `Double` column used as a key, index, or aggregation group-by column, or a `Json` column used as a key or aggregation group-by column | Declare a comparable portable scalar or binary column for a value you compare; keep `Double` and `Json` for values you only store |
 | `GW-PORT-013` | A declared default's supplied CLR value is outside its `PortableType` domain (the diagnostic names the column, declared type, and supplied CLR type), or a `Double` default is outside the **defaultable** domain — non-finite, negative zero, or subnormal | Supply a default of the CLR type named by the column; for `Json`, use a JSON-compatible scalar/object/array graph and valid serialized JSON text for a top-level string; for `Double`, use a finite, normal value other than negative zero; a subnormal can still be written as a value |
-| `GW-PORT-014` | Locale sort-key declaration is invalid, or the host cannot provide real ICU collation | Declare a bounded String and positive `MaximumExpansionFactor`; disable invariant globalization and Windows NLS; pin ICU consistently across hosts |
+| `GW-PORT-014` | Locale sort-key declaration is invalid or the host cannot provide real ICU collation | Declare a bounded String and positive `MaximumExpansionFactor`; disable invariant globalization and Windows NLS and pin ICU consistently |
+| `GW-PORT-015` | An opt-in interop view name collides with a storage object under provider identifier comparison | Choose a valid unique `interopView` name distinct from every storage unit, ledger, and other view |
 
 ---
 
@@ -105,6 +120,7 @@ Published codes appear in messages; Roslyn ids use underscores.
 
 | Code | Roslyn id | Meaning |
 | --- | --- | --- |
+| `GW-COVER-001` | — | Direct set-mutation capability call has no coverage or explicit scan-acceptance evidence; use the admitted extensions |
 | `GW-COVER-005` | `GW_COVER_005` | Actionable coverage refusal — may include suggested `[GwIndex(...)]` |
 | `GW-COVER-006` | `GW_COVER_006` | Uncovered query — may include suggested `[GwIndex(...)]` |
 | `GW-COVER-009` | `GW_COVER_009` | Sparse-index coverage refusal — may include suggested `[GwIndex(...)]` |
@@ -141,6 +157,7 @@ Published codes appear in messages; Roslyn ids use underscores.
 | `GW-RUNTIME-002` | Index drift — missing/changed declared index | Dependent query shapes refuse |
 | `GW-RUNTIME-003` | A deployed column the declaration does not describe, downgraded from `GW-RUNTIME-001` by the unit's opt-in foreign-column policy | Warning |
 | `GW-RUNTIME-004` | Declared physical foreign key or check constraint is missing or differs from its declaration | **Startup-fatal** |
+| `GW-RUNTIME-005` | A retained session's provider connection published a different declaration after the session opened; reopen the session before retrying | Refused before provider I/O |
 | `GW-RUNTIME-010`…`013` | Additional runtime admission refusals | |
 
 A deployed column the declaration does not describe is `GW-RUNTIME-001` by default. Declaring
@@ -150,16 +167,6 @@ schema document: `"foreignColumns": "TolerateDatabaseSupplied"`) downgrades it t
 generated. A foreign column a write that omits it would fail on stays `GW-RUNTIME-001`, because no
 policy makes it writable. Nothing else about drift changes: a declared column that differs, a
 missing column, and index drift are unaffected.
-
-## `GW-MONGO-*` — MongoDB stable declarations
-
-| Code | Meaning | Fix |
-| --- | --- | --- |
-| `GW-MONGO-001` | MongoDB retention declaration changed non-additively after apply | Keep the applied retention declaration, or perform an explicit migration |
-| `GW-MONGO-002` | MongoDB retention idempotency declaration changed after apply | Keep the applied declaration, or perform an explicit migration |
-| `GW-MONGO-003` | MongoDB scope, concurrency, timestamp, schema-version, or append-idempotency metadata changed after apply | Keep the applied metadata, or perform an explicit migration |
-
----
 
 ## `GW-WRITE-CONCURRENCY-*`
 
@@ -248,7 +255,9 @@ Raised by `Groundwork.Extensions.DependencyInjection`, carried on
 | `GW-ACCESS-001` | Cross-scope query without privileged access |
 | `GW-ACCESS-002` | Provider session does not advertise privileged cross-scope queries |
 | `GW-ACCESS-003` | Point operation under privileged access, or a declared-reference join whose persisted target scope differs from its source scope |
-| `GW-ACCESS-004`…`006` | Additional access-context refusals |
+| `GW-ACCESS-004` | An ordinary query was attempted through a privileged cross-scope session, which must use `QueryAcrossScopes` so every returned row retains its scope |
+| `GW-ACCESS-005` | A MongoDB cross-scope query attempted to pin one physical index across multiple scope collections |
+| `GW-ACCESS-006` | MongoDB detected scope-registry drift for a scoped unit; reopen the affected session so provider-owned registration can be rebuilt |
 
 ---
 
@@ -278,7 +287,7 @@ Raised by `Groundwork.Extensions.DependencyInjection`, carried on
 | `GW-DOC-DECL-003` | Column collides with a reserved/declared column |
 | `GW-DOC-DECL-004` | Duplicate index name |
 | `GW-DOC-DECL-005` | Index targets an unprojected path |
-| `GW-DOC-DECL-006` | Index targets a JSON projection |
+| `GW-DOC-DECL-006` | Index targets a JSON or storage-only Double projection |
 | `GW-DOC-DECL-007` | Enum with unsupported unsigned underlying type |
 | `GW-DOC-DECL-008` | Enum JSON converter unusable or emits an unsupported kind |
 | `GW-DOC-DECL-009` | Projected member can be omitted by the JSON contract |
@@ -322,6 +331,23 @@ Grouped by concern:
 
 ---
 
+## `GW-EF-*` — EF Core model import
+
+Returned as structured `EfCoreImportFinding` values by `Groundwork.EntityFrameworkCore`. Error
+findings make `EfCoreImportResult.IsComplete` false; warnings and information preserve a usable
+scaffold while naming semantics the application must review.
+
+| Code | Meaning | Alternative |
+| --- | --- | --- |
+| `GW-EF-001` | The relational shape cannot become one portable storage declaration, including keyless entities, schema-qualified tables, table splitting/inheritance, alternate-key references, filtered indexes, or an invalid inferred manifest | Flatten ownership, declare a stable primary key and portable name, or express the missing-value/index choice directly in Groundwork |
+| `GW-EF-002` | A CLR type, EF value converter, EF generation/concurrency policy, or provider SQL computation has no lossless portable column mapping | Convert to a named `PortableType`, use `DateTimeOffset` for time, declare Groundwork optimistic concurrency, or keep conversion/generation in application writes |
+| `GW-EF-003` | `float`/`double` was imported as storage-only `Double` | Use `Decimal` or a scaled `Int64` when predicates, keys, indexes, ordering, or grouping are required |
+| `GW-EF-004` | The importer added an ordered-prefix covering index required by a declared reference | Keep it or replace it with an index whose leading columns are the reference columns |
+| `GW-EF-005` | A provider collation has no explicit portable locale ordering | Supply `EfCoreImportOptions.LocaleOrderings` with the ICU culture and maximum expansion factor |
+| `GW-EF-006` | A global query filter could be a tenant boundary, but that cannot be inferred safely | Confirm the policy explicitly through `EfCoreImportOptions.ScopePolicies` |
+
+---
+
 ## `GW-CLI-*` / `GW-SCHEMA-*` — tooling
 
 | Code | Meaning |
@@ -344,7 +370,7 @@ would make it work, while an unauthorized one is waiting on an operator naming i
 | `GW-SCHEMA-001` | Legacy schema history has no typed applied snapshot | Invalid |
 | `GW-SCHEMA-002` | Applied state belongs to a different target | Invalid |
 | `GW-SCHEMA-003` | A changed definition has no portable evolution — a key column's portable type changed, or a rename collides with a name another applied column still holds | Invalid |
-| `GW-SCHEMA-004` | A removal has no portable operation — a key column cannot be dropped | Invalid |
+| `GW-SCHEMA-004` | An applied operation or physical constraint is absent from the desired target and has no portable removal operation | Invalid |
 | `GW-SCHEMA-005` | A new required column has no portable default or semantic migration for existing rows | Invalid |
 | `GW-SCHEMA-006` | Applied state was recorded under a different persisted schema boundary — discard the catalog | Invalid |
 | `GW-SCHEMA-007` | A planned **destructive** operation is not authorized. The message names the operation's address, e.g. `drop-column:orders.legacy_total` | Needs authorization |
@@ -354,6 +380,7 @@ would make it work, while an unauthorized one is waiting on an operator naming i
 | `GW-SCHEMA-012` | `groundwork adopt` was asked to adopt a subject declared retired, which describes no catalog to verify | Invalid |
 | `GW-SCHEMA-013` | The provider reported the deployed catalog invalid without naming what differs, so adoption refused rather than record an unproved claim | Invalid |
 | `GW-SCHEMA-014` | A storage unit declares a physical foreign key or check constraint, but the deployment does not advertise `groundwork.schema.enforced-constraints`. Use a logical-only `Reference(...)` (and application validation for checks), or target an advertising relational deployment | Unsupported deployment |
+| `GW-SCHEMA-015` | Applied schema history and the desired declaration differ in a stable identity dimension for which Groundwork defines no portable in-place evolution: logical key identity/order (including replacing or dropping a key column), scope, concurrency, timestamps, schema version, retention, append idempotency, or retention idempotency. Rebuild or migrate as named by the refusal | Invalid |
 
 `GW-SCHEMA-007` and `-008` replace the earlier use of `GW-RUNTIME-002` for startup auto-apply
 refusals. `GW-RUNTIME-002` now means only what its own row says: **index drift**.
@@ -387,6 +414,7 @@ durable state. See **[expand–contract workflows](../v2/expand-contract.md)**.
 | `GW-MIGRATION-005` | Data-migration ledger state is missing, malformed, or self-contradictory |
 | `GW-MIGRATION-006` | A transform produced a column it did not declare as a target |
 | `GW-MIGRATION-007` | A migration stopped before its source was exhausted and can be resumed |
+| `GW-MIGRATION-008` | The declaration names a semantic migration the running host does not supply; register the exact identity and subject before apply |
 
 ---
 
@@ -401,6 +429,7 @@ durable state. See **[expand–contract workflows](../v2/expand-contract.md)**.
 | `GW-BATCHREAD-004` | A single keyed batch-read value exceeds the provider's conservative encoded-payload budget |
 | `GW-BATCH-FINGERPRINT-001` | Batch fingerprint refusal |
 | `GW-SQLSERVER-LIFECYCLE-001` | SQL Server lifecycle table has a non-`BIN2` collation — migration required |
+| `GW-SQLSERVER-LOCK-001` | SQL Server could not acquire a required database application lock; the message names the effective and requested resources plus the provider result code |
 | `GW-SQLITE-LIFETIME-001` | A second Groundwork connection to the same SQLite file — the schema lock is held for the life of a connection. One `IStorageProviderConnection` per database file per process; in tests, one file per test or `Data Source=:memory:` |
 
 ---

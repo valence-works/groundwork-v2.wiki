@@ -4,6 +4,7 @@
 - [Installation](Installation)
 - [Package Map](Package-Map)
 - [Core Concepts](Core-Concepts)
+- [Migrate from EF Core](EF-Core-Migration)
 
 **Declaring**
 - [Declaring Storage](Declaring-Storage)
@@ -23,10 +24,12 @@
 - [Streams: Append & Retention](Streams-Append-and-Retention)
 - [Aggregation](Aggregation)
 - [Multi-Tenancy & Scopes](Multi-Tenancy-and-Scopes)
+- [Native AOT](Native-AOT)
 
 **Operating**
 - [Hosting & DI](Hosting-and-Dependency-Injection)
 - [Providers](Providers)
+- [Production Operations](Production-Operations)
 - [Testing](Testing)
 - [Troubleshooting](Troubleshooting)
 - [Diagnostics Reference](Diagnostics-Reference)
